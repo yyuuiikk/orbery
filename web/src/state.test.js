@@ -204,6 +204,37 @@ describe('applySnapshot（2秒ごとのセッション一覧）', () => {
     expect(sessions.get('a').status).toBe('done');
   });
 
+  test('開始直後のセッションは、一覧の idle が後から来ても待機中のまま', () => {
+    applyEvent({ event: 'SessionStart', session_id: 'a', cwd: '/p', ts: NOW });
+    applySnapshot([{ session_id: 'a', status: 'idle', status_ts: NOW + 50 }]);
+    expect(sessions.get('a').status).toBe('idle');
+
+    // 開始直後に入力待ちの通知が来ても変えない
+    applyEvent({ event: 'Notification', session_id: 'a', cwd: '/p', notification_type: 'idle_prompt', ts: NOW + 60 * 1000 });
+    expect(sessions.get('a').status).toBe('idle');
+
+    // 一度応答したあとは、待機中から入力待ちに戻れる
+    applyEvent({ event: 'UserPromptSubmit', session_id: 'a', cwd: '/p', ts: NOW + 2 * MIN });
+    applyEvent({ event: 'Stop', session_id: 'a', cwd: '/p', ts: NOW + 3 * MIN });
+    expect(sessions.get('a').status).toBe('done');
+  });
+
+  test('状態の更新時刻がない一覧でも、30分たてば待機中になる', () => {
+    applySnapshot([{ session_id: 'a', status: 'idle' }]);
+    expect(sessions.get('a').status).toBe('done');
+    advance(DONE_TO_IDLE_MS + MIN);
+    applySnapshot([{ session_id: 'a', status: 'idle' }]);
+    refreshStatuses();
+    expect(sessions.get('a').status).toBe('idle');
+
+    // 状態が変われば、その時刻から測り直す
+    applySnapshot([{ session_id: 'a', status: 'busy' }]);
+    expect(sessions.get('a').status).toBe('thinking');
+    advance(5 * 1000);
+    applySnapshot([{ session_id: 'a', status: 'idle' }]);
+    expect(sessions.get('a').status).toBe('done');
+  });
+
   test('フックより古い一覧の情報では状態を変えない', () => {
     applyEvent({ event: 'UserPromptSubmit', session_id: 'a', cwd: '/p', ts: NOW });
     applySnapshot([{ session_id: 'a', status: 'idle', status_ts: ago(MIN) }]);
@@ -252,6 +283,22 @@ describe('refreshStatuses（時間の経過）', () => {
     refreshStatuses();
     for (const id of ['live', 'desk', 'hook']) expect(sessions.get(id).status).toBe('idle');
     expect(state.dirty).toBe(true);
+  });
+
+  test('入力待ちの30分は応答が終わった時刻から測る（あとのイベントで延びない）', () => {
+    const send = (event, extra = {}) => applyEvent({ event, session_id: 'a', cwd: '/p', ts: Date.now(), ...extra });
+    send('Stop');
+    sessions.get('a').desktop = true;
+    advance(MIN);
+    send('Notification', { notification_type: 'idle_prompt' });
+    advance(24 * MIN);
+    send('SessionEnd'); // デスクトップアプリがプロセスを止めた
+    applySnapshot([{ session_id: 'a', desktop: true, completed_turns: 1, last_turn_edge: NOW }]);
+    expect(sessions.get('a').status).toBe('done');
+
+    advance(6 * MIN); // Stop から 31 分
+    refreshStatuses();
+    expect(sessions.get('a').status).toBe('idle');
   });
 
   test('入力待ち以外は時間がたっても変えない', () => {

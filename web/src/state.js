@@ -27,6 +27,15 @@ export const sessions = new Map();
 /** 画面の作り直しが必要か（main.js が描画のたびに見て戻す） */
 export const state = { dirty: true };
 
+/**
+ * 「入力待ち」にする。doneAt（応答が終わった時刻）は、入力待ちになったときだけ記録する。
+ * 「待機中」への切り替えは doneAt から測る（updatedAt は無関係なイベントでも進むため）。
+ */
+function markDone(s, ts) {
+  if (s.status !== 'done') s.doneAt = ts;
+  s.status = 'done';
+}
+
 export function relPath(p, cwd) {
   if (!p) return '';
   if (cwd && p.startsWith(cwd + '/')) return p.slice(cwd.length + 1);
@@ -59,14 +68,18 @@ export function applyEvent(e) {
       if (created) {
         s.status = 'idle';
         s.detail = 'セッション開始';
+        // まだ一度も指示を受けていない（一覧の idle を「入力待ち」と取り違えないため）
+        s.fresh = true;
       }
       break;
     case 'UserPromptSubmit':
+      s.fresh = false;
       s.status = 'thinking';
       s.prompt = e.prompt || s.prompt;
       s.detail = '';
       break;
     case 'PreToolUse':
+      s.fresh = false;
       s.status = 'tool';
       s.detail = [e.tool_name, relPath(e.target, s.cwd)].filter(Boolean).join(' · ');
       break;
@@ -78,7 +91,8 @@ export function applyEvent(e) {
       const type = e.notification_type || '';
       const msg = e.message || '';
       if (type === 'idle_prompt' || /waiting for your input/i.test(msg)) {
-        if (s.status !== 'permission') s.status = 'done';
+        // 応答中に Stop を取りこぼしたときだけ入力待ちにする（開始直後や待機中のセッションは変えない）
+        if (s.status === 'thinking' || s.status === 'tool') markDone(s, now);
       } else {
         s.status = 'permission';
         s.detail = msg || '確認が必要です';
@@ -86,7 +100,9 @@ export function applyEvent(e) {
       break;
     }
     case 'Stop':
+      s.fresh = false;
       s.status = 'done';
+      s.doneAt = now;
       s.detail = '';
       break;
     case 'SessionEnd':
@@ -140,12 +156,16 @@ export function snapshotStatus(r) {
  */
 export function applySnapshot(list) {
   const ids = new Set();
-  for (const r of list) {
+  for (let r of list) {
     const id = r.session_id;
     if (!id) continue;
     ids.add(id);
-    const snap = snapshotStatus(r);
     let s = sessions.get(id);
+    if (r.status && !r.status_ts) {
+      // 状態の更新時刻がないときは、この状態を最初に見た時刻を使う（毎回「今」にすると古くならない）
+      r = { ...r, status_ts: s?.regStatus === r.status && s.regSince ? s.regSince : Date.now() };
+    }
+    const snap = snapshotStatus(r);
     if (!s) {
       let status = snap?.status || 'idle';
       let detail = '';
@@ -162,6 +182,7 @@ export function applySnapshot(list) {
         prompt: r.prompt || '',
         updatedAt: snap?.ts || Date.now(),
         endedAt: 0,
+        doneAt: status === 'done' ? snap.ts : undefined,
         permFromSnapshot: status === 'permission',
       };
       sessions.set(id, s);
@@ -176,16 +197,18 @@ export function applySnapshot(list) {
         }
       } else if (s.status === 'permission' && s.permFromSnapshot) {
         // 一覧側の「要対応」が解けた
-        s.status = snap.status;
+        if (snap.status === 'done') markDone(s, snap.ts);
+        else s.status = snap.status;
         s.detail = '';
         s.permFromSnapshot = false;
       } else if (snap.ts > s.updatedAt) {
         // 「要対応」（フック由来）はフックの PostToolUse / Stop などでだけ解除する
         if (snap.status === 'thinking' && (s.status === 'done' || s.status === 'idle')) s.status = 'thinking';
-        // 2秒の間に応答が始まって終わった（考え中を見逃した）
-        else if (snap.status === 'done' && s.status === 'idle') s.status = 'done';
+        // 2秒の間に応答が始まって終わった（考え中を見逃した）。開始直後のセッションの idle は除く
+        else if (snap.status === 'done' && s.status === 'idle' && !s.fresh) markDone(s, snap.ts);
         else if ((snap.status === 'done' || snap.status === 'idle') && (s.status === 'thinking' || s.status === 'tool')) {
-          s.status = snap.status;
+          if (snap.status === 'done') markDone(s, snap.ts);
+          else s.status = 'idle';
           s.detail = '';
         }
       }
@@ -198,6 +221,8 @@ export function applySnapshot(list) {
       state.dirty = true;
     }
     if (!s.prompt && r.prompt) s.prompt = r.prompt;
+    s.regStatus = r.status;
+    s.regSince = r.status_ts;
     s.desktop = !!r.desktop;
     s.listed = true;
     if (s.endedAt) {
@@ -224,7 +249,7 @@ export function applySnapshot(list) {
  */
 export function refreshStatuses() {
   for (const s of sessions.values()) {
-    if (s.status === 'done' && settle('done', s.updatedAt) === 'idle') {
+    if (s.status === 'done' && settle('done', s.doneAt ?? s.updatedAt) === 'idle') {
       s.status = 'idle';
       state.dirty = true;
     }
