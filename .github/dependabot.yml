@@ -1,0 +1,38 @@
+# Dependabot: ライブラリの新しいバージョンが出たら、更新用の PR を自動で作る
+# https://docs.github.com/ja/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# app/Package.swift は外部パッケージを使っていないので対象にしていない。
+# Swift パッケージを追加したら package-ecosystem: "swift"（directory: "/app"）を足す。
+version: 2
+updates:
+  # web/ のライブラリ（three, marked, dompurify）。bun.lock も一緒に更新される
+  - package-ecosystem: "bun"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    # マイナー・パッチ更新は 1 本の PR にまとめる。メジャー更新は破壊的変更がありうるので個別の PR にする
+    # three は 0.x 系で、0.187 → 0.188 も「minor」と判定されるが API が変わることがあるので、まとめずに個別の PR にする
+    groups:
+      web-minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns: ["three"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "web"
+
+  # .github/workflows で使っている Actions（actions/checkout, oven-sh/setup-bun）
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
