@@ -8,7 +8,7 @@ Claude Code（Claude デスクトップの Code タブを含む）で同時に�
 | 🟠 実行中（橙・リング） | ツールを実行中（ファイル名やコマンドも表示） | `PreToolUse` |
 | 🔵 考え中（青・脈動） | プロンプトを受けて処理中 | `UserPromptSubmit` / `PostToolUse` |
 | 🟢 入力待ち（緑） | 応答が終わり、次の指示を待っている | `Stop` |
-| ⚪ 待機中（灰） | セッション開始直後、または 6 時間以上動きがない | `SessionStart` / デスクトップの記録 |
+| ⚪ 待機中（灰） | セッション開始直後、または応答が終わってから 30 分以上次の指示がない | `SessionStart` / デスクトップの記録 |
 
 - フォルダ（作業ディレクトリ）ごとに光る台座が並び、その上にセッションが**フォルダ名から推測した幾何モチーフ**のワイヤーフレームで浮かびます。worktree は「リポジトリ名 / worktree名」と表示され、モチーフはリポジトリ名で決まります。
 
@@ -98,7 +98,7 @@ claude plugin install orbery@orbery
 
 ### 3. 使う
 
-Orbery.app を開くと、Claude デスクトップの Code タブにある（アーカイブしていない）セッションと、ターミナルで動いている Claude Code のセッションがすぐに表示されます。プラグインなしでも、考え中 / 入力待ち / 待機中の区別までは分かります（6 時間以上動きのないセッションは「待機中」）。プラグインを入れると、実行中のツール名や許可待ちまで分かるようになります。
+Orbery.app を開くと、Claude デスクトップの Code タブにある（アーカイブしていない）セッションと、ターミナルで動いている Claude Code のセッションがすぐに表示されます。プラグインなしでも、考え中 / 入力待ち / 待機中の区別までは分かります（応答が終わってから 30 分以上次の指示がないセッションは「待機中」）。プラグインを入れると、実行中のツール名や許可待ちまで分かるようになります。
 
 ## 開発
 
@@ -114,6 +114,12 @@ Orbery.app を開くと、Claude デスクトップの Code タブにある（�
 
 ```bash
 cd web && bun run build && cd .. && bun scripts/serve-web.ts
+```
+
+状態の判定（`web/src/state.js`）のテストは次で実行します。
+
+```bash
+cd web && bun test
 ```
 
 フックの動作を試すときは、テスト用のフォルダを指定してアプリを起動し、フックに JSON を流します。
@@ -141,6 +147,6 @@ git tag v0.1.0 && git push origin v0.1.0
 | `.claude-plugin/marketplace.json` | このリポジトリを Claude Code のプラグインマーケットプレイスにする定義 |
 | `plugin/` | フック（`hooks/hooks.json`, `hooks/emit.sh`） |
 | `app/` | Swift のアプリ本体（ウィンドウ、spool の読み取り、Dock バッジ） |
-| `web/` | Three.js の 3D 画面と一覧 |
+| `web/` | Three.js の 3D 画面と一覧。状態の判定は `web/src/state.js`、そのテストは `web/src/state.test.js` |
 | `scripts/build.sh` | .app と zip のビルド |
 | `assets/logo.svg` | ロゴ（アプリアイコンの元）。`app/AppIcon.icns` と `plugin/.claude-plugin/icon.png` はここから書き出したもの |
