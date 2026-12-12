@@ -64,7 +64,7 @@ Orbery.app（Swift + WKWebView）
 
 ### 1. アプリを入れる
 
-[Releases](../../releases) から `Orbery.zip` をダウンロードして展開し、`Orbery.app` を「アプリケーション」フォルダに入れます。
+[Releases](https://github.com/yyuuiikk/orbery/releases) から `Orbery.zip` をダウンロードして展開し、`Orbery.app` を「アプリケーション」フォルダに入れます。
 
 署名・公証をしていないので、初回はブロックされます。次のどちらかで開けます。
 
@@ -80,14 +80,14 @@ xattr -dr com.apple.quarantine /Applications/Orbery.app
 Claude Code（ターミナルの `claude`、またはデスクトップの Code タブ）で次を実行します。
 
 ```
-/plugin marketplace add <GitHubユーザー>/<このリポジトリ名>
+/plugin marketplace add yyuuiikk/orbery
 /plugin install orbery@orbery
 ```
 
 ターミナルからなら次でも入れられます。
 
 ```bash
-claude plugin marketplace add <GitHubユーザー>/<このリポジトリ名>
+claude plugin marketplace add yyuuiikk/orbery
 ```
 
 ```bash
