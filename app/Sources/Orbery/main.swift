@@ -259,11 +259,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if let n = body["attention"] as? Int {
             NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil
         }
-        if let id = body["open"] as? String {
+        // セッション ID はファイル名に使うので、英数字とハイフン・下線だけを受け付ける（../ などでほかのファイルを読ませない）
+        if let id = body["open"] as? String, Self.isSafeSessionId(id) {
             openTranscript(id: id, cwd: body["cwd"] as? String)
         }
         if body["close"] != nil {
             closeTranscript()
+        }
+    }
+
+    static func isSafeSessionId(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 128 && id.unicodeScalars.allSatisfy {
+            ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_"
         }
     }
 

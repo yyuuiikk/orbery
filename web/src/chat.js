@@ -1,4 +1,5 @@
 import { Marked } from 'marked';
+import DOMPurify from 'dompurify';
 
 // 会話パネル：選んだセッションの会話ログを表示し、追記をリアルタイムに反映する。
 // 会話ログの読み取りは Swift 側（TranscriptWatcher）が行い、window.orbery.transcript() に渡してくる。
@@ -131,7 +132,8 @@ export function createChat({ bridge, getSession, describe }) {
       case 'text':
         el = document.createElement('div');
         el.className = 'msg-text';
-        el.innerHTML = markdown.parse(item.text);
+        // 会話の本文はプロンプトインジェクションで細工されうるので、Markdown の出力は必ず無害化してから入れる
+        el.innerHTML = DOMPurify.sanitize(markdown.parse(item.text), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'img', 'svg', 'math', 'video', 'audio'] });
         break;
       case 'tool': {
         el = document.createElement('details');

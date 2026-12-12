@@ -73,6 +73,8 @@ final class SessionRegistry {
     // MARK: - 会話ログ
 
     func transcriptURL(sessionId: String, cwd: String?) -> URL? {
+        // ID はファイル名の一部になるので、パスの区切りや .. を含むものは扱わない
+        guard !sessionId.isEmpty, !sessionId.contains("/"), !sessionId.contains("..") else { return nil }
         let fm = FileManager.default
         let name = "\(sessionId).jsonl"
         if let cwd {
