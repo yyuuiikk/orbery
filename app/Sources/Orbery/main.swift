@@ -5,6 +5,7 @@ import WebKit
 /// - ~/.orbery/app.pid に自分の PID を書く（フックはこれを見て「アプリ起動中」と判断する）
 /// - ~/.orbery/spool/ に置かれたフック入力(JSON)を読み、要点だけを WebView に渡して削除する
 /// - 「要対応」の件数を Dock アイコンのバッジに出す
+/// - 新しいバージョンが出ていればアップデートする（Updater.swift）
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var webView: WKWebView!
@@ -14,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var registryTimer: Timer?
     private let registry = SessionRegistry()
     private let transcript = TranscriptWatcher()
+    private let updater = Updater()
     private var transcriptTimer: Timer?
     /// 会話パネルで開いているセッション（メインスレッドで管理）
     private var openId: String?
@@ -46,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         setupMenu()
         setupWindow()
+        updater.window = { [weak self] in self?.window }
+        updater.start()
 
         // 起動時点で動いているセッションを読み込み、その後も 2 秒ごとに確認する
         pollRegistry()
@@ -116,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Orbery について", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let update = NSMenuItem(title: "アップデートを確認…", action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
+        update.target = updater
+        appMenu.addItem(update)
         appMenu.addItem(.separator())
         let onTop = NSMenuItem(title: "常に手前に表示", action: #selector(toggleOnTop(_:)), keyEquivalent: "t")
         onTop.target = self

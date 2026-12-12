@@ -75,6 +75,24 @@ Orbery.app（Swift + WKWebView）
 xattr -dr com.apple.quarantine /Applications/Orbery.app
 ```
 
+### アップデート
+
+Orbery は起動の少しあとと 6 時間ごとに [Releases](https://github.com/yyuuiikk/orbery/releases) の最新版を確認し、新しいバージョンがあれば知らせます。「アップデートして再起動」を押すと、ダウンロードして入れ替え、開き直します。メニューの「Orbery → アップデートを確認…」でいつでも確認できます。
+
+- ダウンロードした zip は、GitHub が公開しているチェックサム（SHA-256）と署名の整合性を確かめてから入れ替えます。
+- 「アプリケーション」フォルダに入れずにダウンロードしたまま開いている場合や、書き込めないフォルダに置いている場合は自動で入れ替えられないので、ダウンロードページを開きます。
+- v0.1.0 にはこの機能がないので、v0.1.0 からは一度だけ手動で入れ替えてください。
+
+フックのプラグインは Claude Code 側で更新します（更新後は Claude Code を開き直します）。
+
+```bash
+claude plugin marketplace update orbery
+```
+
+```bash
+claude plugin update orbery@orbery
+```
+
 ### 2. Claude Code にフックのプラグインを入れる
 
 Claude Code（ターミナルの `claude`、またはデスクトップの Code タブ）で次を実行します。
@@ -137,8 +155,10 @@ echo '{"hook_event_name":"UserPromptSubmit","session_id":"t1","cwd":"/tmp/demo",
 `v` で始まるタグを push すると、GitHub Actions（`.github/workflows/release.yml`）がビルドし、`Orbery.zip` を Release に添付します。
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
+
+アプリのバージョンはタグから付きます（`v0.2.0` → `0.2.0`）。すでに配布したアプリは、この Release を見つけて自動でアップデートを知らせます。タグは前のリリースより大きい番号にしてください。
 
 ## 構成
 
@@ -146,7 +166,7 @@ git tag v0.1.0 && git push origin v0.1.0
 |---|---|
 | `.claude-plugin/marketplace.json` | このリポジトリを Claude Code のプラグインマーケットプレイスにする定義 |
 | `plugin/` | フック（`hooks/hooks.json`, `hooks/emit.sh`） |
-| `app/` | Swift のアプリ本体（ウィンドウ、spool の読み取り、Dock バッジ） |
+| `app/` | Swift のアプリ本体（ウィンドウ、spool の読み取り、Dock バッジ、アップデート `Updater.swift`） |
 | `web/` | Three.js の 3D 画面と一覧。状態の判定は `web/src/state.js`、そのテストは `web/src/state.test.js` |
 | `scripts/build.sh` | .app と zip のビルド |
 | `assets/logo.svg` | ロゴ（アプリアイコンの元）。`app/AppIcon.icns` と `plugin/.claude-plugin/icon.png` はここから書き出したもの |

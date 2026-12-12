@@ -1,6 +1,8 @@
 #!/bin/bash
 # Orbery.app をビルドして dist/ に出力する（Apple Silicon / Intel 両対応のユニバーサル版）
 # 必要なもの: Xcode（または Command Line Tools）、bun
+# VERSION=0.2.0 ./scripts/build.sh のように指定すると、アプリのバージョンをそれにする
+#（指定しなければ app/Info.plist のまま。アプリ内のアップデート確認はこのバージョンと Releases の最新タグを比べる）
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/dist/Orbery.app"
@@ -21,6 +23,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 cp "$BIN_DIR/Orbery" "$APP/Contents/MacOS/Orbery"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"
+if [ -n "${VERSION:-}" ]; then
+  VERSION="${VERSION#v}"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
+fi
 cp "$ROOT/app/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp -R "$ROOT/web/dist/." "$APP/Contents/Resources/web/"
 
