@@ -3,14 +3,15 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 // ホログラム調の背景（青いグリッド・遠くのワイヤーフレームの山並み・漂う光の粒）と発光（ブルーム）
 
 export const BG = '#030a1f';
 
-export function buildBackdrop(scene) {
-  scene.background = new THREE.Color(BG);
-  scene.fog = new THREE.FogExp2(BG, 0.012);
+/** 宇宙モードの背景。表示モードの切り替えで出し入れできるよう、まとめた Group と空・霧を返す */
+export function buildBackdrop() {
+  const scene = new THREE.Group();
 
   // 床のグリッド（太線 ＋ 細線）
   const major = new THREE.GridHelper(240, 60, '#2f6bff', '#2f6bff');
@@ -33,6 +34,7 @@ export function buildBackdrop(scene) {
   scene.add(floorGlow);
 
   scene.add(mountainRing(), dust());
+  return { group: scene, background: new THREE.Color(BG), fog: new THREE.FogExp2(BG, 0.012) };
 }
 
 /** シーンを囲む、ワイヤーフレームの山並み */
@@ -105,13 +107,40 @@ export function radialTexture(inner, outer, size = 128) {
   return new THREE.CanvasTexture(c);
 }
 
-/** 発光のための後処理 */
+/** 後処理：宇宙モードの発光（ブルーム）と、広場モードの絵肌（周辺減光・キャンバス目・粒子） */
 export function createComposer(renderer, scene, camera, width, height) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.85, 0.5, 0.32);
   composer.addPass(bloom);
+  const paint = new ShaderPass(PAINT_SHADER);
+  paint.enabled = false;
+  composer.addPass(paint);
   composer.addPass(new OutputPass());
   composer.setSize(width, height);
-  return composer;
+  return { composer, bloom, paint };
 }
+
+const PAINT_SHADER = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 px = gl_FragCoord.xy;
+      // キャンバスの織り目と、動かない絵の具の粒
+      float weave = sin(px.x * 1.9) * sin(px.y * 1.9) * 0.035;
+      float grain = (hash(floor(px * 0.5)) - 0.5) * 0.09;
+      c.rgb *= 1.0 + weave + grain;
+      // 周辺減光（少し暖色に沈める）
+      vec2 d = vUv - 0.5;
+      float vig = smoothstep(0.95, 0.3, length(d * vec2(1.0, 1.15)));
+      c.rgb *= mix(vec3(0.55, 0.45, 0.36), vec3(1.0), vig);
+      gl_FragColor = c;
+    }`,
+};

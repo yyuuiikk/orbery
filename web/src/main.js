@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createChat } from './chat.js';
 import { pickMotif, motifGeometry } from './motifs.js';
 import { buildBackdrop, createComposer, radialTexture } from './backdrop.js';
+import { buildPiazza } from './piazza.js';
 import {
   STATUS,
   STATUS_ORDER,
@@ -25,6 +26,7 @@ window.orbery = {
       else applyEvent(e);
     }
   },
+  setViewMode: (mode) => setViewMode(mode),
 };
 
 // ---------------------------------------------------------------------------
@@ -36,10 +38,14 @@ const labelLayer = document.getElementById('labels');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-buildBackdrop(scene);
+// 表示モード：space = 宇宙（ホログラム）、piazza = 広場（デ・キリコの形而上絵画風）
+const backdrops = { space: buildBackdrop(), piazza: buildPiazza() };
+for (const b of Object.values(backdrops)) scene.add(b.group);
 
 const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 400);
 camera.position.set(0, 14, 13);
@@ -56,7 +62,7 @@ controls.addEventListener('start', () => {
   cameraGoal = null;
 });
 
-const composer = createComposer(renderer, scene, camera, container.clientWidth, container.clientHeight);
+const { composer, bloom, paint } = createComposer(renderer, scene, camera, container.clientWidth, container.clientHeight);
 
 // 共有ジオメトリ
 const GEO = {
@@ -70,6 +76,7 @@ const GEO = {
     Array.from({ length: 97 }, (_, i) => new THREE.Vector3(Math.cos((i / 96) * Math.PI * 2), 0, Math.sin((i / 96) * Math.PI * 2))),
   ),
   dot: new THREE.SphereGeometry(0.032, 10, 10),
+  plinth: new THREE.CylinderGeometry(2.25, 2.4, 0.42, 72),
 };
 
 const glowTexture = radialTexture('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
@@ -87,7 +94,7 @@ const coreTexture = (() => {
 })();
 
 function glowMaterial(color, opacity) {
-  return new THREE.MeshBasicMaterial({
+  const m = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
     opacity,
@@ -95,6 +102,8 @@ function glowMaterial(color, opacity) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  m.userData.glow = true;
+  return m;
 }
 
 /** 床に寝かせた平面メッシュ */
@@ -109,6 +118,7 @@ function sprite(texture, color, opacity, size) {
   const s = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: texture, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
+  s.material.userData.glow = true;
   s.scale.setScalar(size);
   return s;
 }
@@ -145,12 +155,19 @@ function createFolderView(cwd) {
     arc.rotation.z = (k / 3) * Math.PI * 2;
     ticks.add(arc);
   }
-  group.add(disc, rim, inner, ticks);
+  // 広場モードでは、光る円盤の代わりに石の台座を置き、その上に輪と目盛りを載せる
+  const plinth = new THREE.Mesh(GEO.plinth, new THREE.MeshLambertMaterial({ color: '#e6d5b0' }));
+  plinth.position.y = 0.21;
+  plinth.castShadow = plinth.receiveShadow = true;
+  const deck = new THREE.Group();
+  deck.add(rim, inner, ticks);
+  group.add(disc, plinth, deck);
   group.scale.setScalar(0.001);
   scene.add(group);
   const label = makeLabel('folder');
   const motif = pickMotif(folderTitle(cwd).split(' / ')[0]);
-  const view = { cwd, group, rim, ticks, label, motif, target: new THREE.Vector3(), worst: 'idle', removing: false };
+  const view = { cwd, group, disc, plinth, deck, rim, ticks, label, motif, target: new THREE.Vector3(), worst: 'idle', removing: false };
+  styleFolderView(view);
   folderViews.set(cwd, view);
   return view;
 }
@@ -167,7 +184,23 @@ function createSessionView(s, motif) {
     geo.lines,
     new THREE.LineBasicMaterial({ color: color.clone(), transparent: true, opacity: 0.9 }),
   );
-  body.add(fill, lines);
+  // 広場モード用：同じ形を、日を受けて影を落とす塗りの立体に
+  const solid = new THREE.Mesh(
+    geo.fill,
+    new THREE.MeshStandardMaterial({
+      color: color.clone(),
+      emissive: color.clone(),
+      emissiveIntensity: 0,
+      roughness: 0.82,
+      metalness: 0,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    }),
+  );
+  solid.castShadow = solid.receiveShadow = true;
+  body.add(fill, solid, lines);
 
   const core = sprite(coreTexture, color.clone(), 0.9, 0.45);
   const halo = sprite(glowTexture, color.clone(), 0.25, 2.6);
@@ -193,6 +226,7 @@ function createSessionView(s, motif) {
     group,
     body,
     fill,
+    solid,
     lines,
     core,
     halo,
@@ -209,8 +243,76 @@ function createSessionView(s, motif) {
     phase: Math.random() * Math.PI * 2,
     scale: 0.001,
   };
+  styleSessionView(view);
   sessionViews.set(s.id, view);
   return view;
+}
+
+// ---------------------------------------------------------------------------
+// 表示モードの切り替え
+// ---------------------------------------------------------------------------
+const VIEW_MODES = ['space', 'piazza'];
+let viewMode = 'space';
+/** 画面に反映済みのモード（起動直後は null） */
+let appliedMode = null;
+try {
+  if (VIEW_MODES.includes(localStorage.getItem('orbery.viewMode'))) viewMode = localStorage.getItem('orbery.viewMode');
+} catch {}
+
+/** 光（加算合成）で描いていたものを、明るい背景でも色が見えるよう普通の塗りに */
+function setGlowBlending(root) {
+  const blending = viewMode === 'piazza' ? THREE.NormalBlending : THREE.AdditiveBlending;
+  root.traverse((o) => {
+    if (o.material?.userData.glow) o.material.blending = blending;
+  });
+}
+
+function styleFolderView(f) {
+  const piazza = viewMode === 'piazza';
+  f.disc.visible = !piazza;
+  f.plinth.visible = piazza;
+  f.deck.position.y = piazza ? 0.42 : 0;
+  setGlowBlending(f.group);
+}
+
+function styleSessionView(v) {
+  const piazza = viewMode === 'piazza';
+  v.fill.visible = !piazza;
+  v.solid.visible = piazza;
+  v.core.visible = !piazza;
+  v.halo.visible = !piazza;
+  v.beam.visible = !piazza;
+  // 足元の波紋は台座の上に（台座の中に埋もれないように）
+  for (const r of v.ripples) r.position.y = piazza ? 0.45 : 0.03;
+  setGlowBlending(v.group);
+}
+
+function setViewMode(mode) {
+  if (!VIEW_MODES.includes(mode)) return;
+  viewMode = mode;
+  try {
+    localStorage.setItem('orbery.viewMode', mode);
+  } catch {}
+  const b = backdrops[mode];
+  for (const [k, v] of Object.entries(backdrops)) v.group.visible = k === mode;
+  scene.background = b.background;
+  scene.fog = b.fog;
+  bloom.enabled = mode === 'space';
+  paint.enabled = mode === 'piazza';
+  document.body.dataset.view = mode;
+  // 広場は地平線と空が見える低い視点、宇宙は見下ろす視点（向きと距離はそのまま）。
+  // 起動時の宇宙は、もとの初期位置のままにする
+  if (mode !== appliedMode && !(appliedMode === null && mode === 'space')) {
+    const offset = camera.position.clone().sub(controls.target);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+    sph.phi = mode === 'piazza' ? 1.31 : 0.82;
+    camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
+  }
+  appliedMode = mode;
+  for (const f of folderViews.values()) styleFolderView(f);
+  for (const v of sessionViews.values()) styleSessionView(v);
+  for (const btn of document.querySelectorAll('#viewmode button')) btn.classList.toggle('on', btn.dataset.mode === mode);
+  nativeBridge?.postMessage({ viewMode: mode });
 }
 
 function disposeSessionView(v) {
@@ -364,6 +466,12 @@ function renderHud() {
     .join('');
 }
 
+document.getElementById('viewmode').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-mode]');
+  if (btn) setViewMode(btn.dataset.mode);
+});
+setViewMode(viewMode);
+
 listEl.addEventListener('click', (ev) => {
   const sess = ev.target.closest('.sess-row');
   if (sess) {
@@ -424,6 +532,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
 // 毎フレームの更新
 // ---------------------------------------------------------------------------
 const tmpColor = new THREE.Color();
+const tmpColor2 = new THREE.Color();
 const tmpVec = new THREE.Vector3();
 const clock = new THREE.Clock();
 let hudTimer = 0;
@@ -504,9 +613,13 @@ function animate() {
     const st = s.status;
     const color = tmpColor.set(STATUS[st].color);
     const k = 1 - Math.pow(0.02, dt);
-    for (const m of [v.fill, v.lines, v.core, v.halo, v.beam, v.orbitLine, ...v.dots, ...v.ripples]) {
+    const piazza = viewMode === 'piazza';
+    for (const m of [v.fill, v.solid, v.core, v.halo, v.beam, v.orbitLine, ...v.dots, ...v.ripples]) {
       m.material.color.lerp(color, k);
     }
+    v.solid.material.emissive.lerp(color, k);
+    // 広場モードでは、輪郭線を本体より暗い色にして絵の描線のように
+    v.lines.material.color.lerp(piazza ? tmpColor2.copy(color).multiplyScalar(0.32) : color, k);
 
     // 状態ごとの動き
     const p = v.phase;
@@ -532,6 +645,8 @@ function animate() {
     v.body.rotation.x = Math.sin(t * 0.5 + p) * 0.12;
     v.lines.material.opacity = damp(v.lines.material.opacity, P.line * (0.75 + 0.25 * pulse), 12);
     v.fill.material.opacity = damp(v.fill.material.opacity, P.fill * pulse, 12);
+    const glow = { idle: 0, done: 0.06, thinking: 0.16, tool: 0.18, permission: 0.55 }[st] * pulse;
+    v.solid.material.emissiveIntensity = damp(v.solid.material.emissiveIntensity, glow, 12);
 
     v.core.position.y = v.body.position.y;
     v.core.material.opacity = damp(v.core.material.opacity, P.core * pulse, 12);
