@@ -1,0 +1,31 @@
+# main 向けの PR（Dependabot の更新 PR を含む）で、テストとビルドが通るかを確かめる
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+
+  app:
+    # Swift アプリ（AppKit / WebKit を使う）は macOS でしかビルドできない
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Orbery (Swift)
+        working-directory: app
+        run: swift build
