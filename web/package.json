@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rm -rf dist && mkdir -p dist && bun build src/main.js --outfile dist/app.js --format iife --minify && cp index.html dist/"
+    "build": "rm -rf dist && mkdir -p dist && bun build src/main.js --outfile dist/app.js --format iife --minify && cp index.html dist/",
+    "test": "bun test"
   },
   "dependencies": {
     "dompurify": "^3.5.1",

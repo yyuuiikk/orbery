@@ -3,213 +3,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createChat } from './chat.js';
 import { pickMotif, motifGeometry } from './motifs.js';
 import { buildBackdrop, createComposer, radialTexture } from './backdrop.js';
-
-// ---------------------------------------------------------------------------
-// 状態の定義
-// ---------------------------------------------------------------------------
-const STATUS = {
-  permission: { label: '要対応', color: '#ff4d6d', rank: 4 },
-  tool: { label: '実行中', color: '#f5a524', rank: 3 },
-  thinking: { label: '考え中', color: '#4f8cff', rank: 2 },
-  done: { label: '入力待ち', color: '#3ecf8e', rank: 1 },
-  idle: { label: '待機中', color: '#7f95c4', rank: 0 },
-};
-const STATUS_ORDER = ['permission', 'tool', 'thinking', 'done', 'idle'];
-const STALE_MS = 8 * 60 * 60 * 1000; // 8時間動きのない待機セッションは消す
-
-/** @type {Map<string, any>} */
-const sessions = new Map();
-let dirty = true;
+import {
+  STATUS,
+  STATUS_ORDER,
+  sessions,
+  state,
+  folderTitle,
+  applyEvent,
+  applySnapshot,
+  refreshStatuses,
+} from './state.js';
 
 const nativeBridge = window.webkit?.messageHandlers?.orbery;
 const isApp = !!nativeBridge;
-
-function relPath(p, cwd) {
-  if (!p) return '';
-  if (cwd && p.startsWith(cwd + '/')) return p.slice(cwd.length + 1);
-  return p;
-}
-
-function folderTitle(cwd) {
-  const wt = cwd.match(/^(.*)\/\.claude\/worktrees\/([^/]+)/);
-  if (wt) return `${wt[1].split('/').pop()} / ${wt[2]}`;
-  return cwd.split('/').filter(Boolean).pop() || cwd;
-}
-
-function applyEvent(e) {
-  const id = e.session_id;
-  if (!id) return;
-  const now = e.ts || Date.now();
-  let s = sessions.get(id);
-  let created = false;
-  if (!s) {
-    if (e.event === 'SessionEnd') return;
-    s = { id, cwd: e.cwd || '(不明)', status: 'idle', detail: '', prompt: '', updatedAt: now, endedAt: 0 };
-    sessions.set(id, s);
-    created = true;
-  }
-  // 終了扱いにしたあとで同じセッションが動き出した（再開など）
-  if (e.event !== 'SessionEnd') s.endedAt = 0;
-  s.updatedAt = now;
-  switch (e.event) {
-    case 'SessionStart':
-      if (created) {
-        s.status = 'idle';
-        s.detail = 'セッション開始';
-      }
-      break;
-    case 'UserPromptSubmit':
-      s.status = 'thinking';
-      s.prompt = e.prompt || s.prompt;
-      s.detail = '';
-      break;
-    case 'PreToolUse':
-      s.status = 'tool';
-      s.detail = [e.tool_name, relPath(e.target, s.cwd)].filter(Boolean).join(' · ');
-      break;
-    case 'PostToolUse':
-    case 'PostToolUseFailure':
-      s.status = 'thinking';
-      break;
-    case 'Notification': {
-      const type = e.notification_type || '';
-      const msg = e.message || '';
-      if (type === 'idle_prompt' || /waiting for your input/i.test(msg)) {
-        if (s.status !== 'permission') s.status = 'done';
-      } else {
-        s.status = 'permission';
-        s.detail = msg || '確認が必要です';
-      }
-      break;
-    }
-    case 'Stop':
-      s.status = 'done';
-      s.detail = '';
-      break;
-    case 'SessionEnd':
-      // デスクトップのセッションはプロセスが止まっても Code タブに残るので、消さずに待機中にする
-      if (s.desktop) {
-        if (s.status !== 'done') s.status = 'idle';
-        s.detail = '';
-      } else {
-        s.endedAt = performance.now();
-      }
-      break;
-  }
-  dirty = true;
-}
-
-// ~/.claude/sessions の状態（busy / idle など）を画面の状態に読み替える
-function registryStatus(raw) {
-  const v = String(raw || '').toLowerCase();
-  if (/wait|permission|input|blocked|approv/.test(v)) return 'permission';
-  if (/busy|running|working|thinking|active/.test(v)) return 'thinking';
-  if (/idle|ready|done/.test(v)) return 'done';
-  return null;
-}
-
-const RECENT_MS = 6 * 60 * 60 * 1000; // これより前に終わったデスクトップのセッションは「待機中」（灰）
-
-/**
- * 一覧の1件から状態を決める。優先順：
- *   要対応（デスクトップの入力待ちマーカー） > 起動中プロセスの busy/idle > デスクトップの記録（応答中か・最後の動き）
- */
-function snapshotStatus(r) {
-  if (r.waiting || r.interrupted) return { status: 'permission', ts: r.last_activity || Date.now() };
-  const reg = registryStatus(r.status);
-  if (reg) return { status: reg, ts: r.status_ts || Date.now() };
-  if (r.desktop) {
-    if (r.turn_open) return { status: 'thinking', ts: r.turn_open_at || r.last_activity || Date.now() };
-    const last = r.last_turn_edge || r.last_activity || r.created_at || 0;
-    const status = r.completed_turns && Date.now() - last < RECENT_MS ? 'done' : 'idle';
-    return { status, ts: last };
-  }
-  return null;
-}
-
-/**
- * Swift が 2 秒ごとに送るセッション一覧を反映する。
- * 一覧 = 起動中の Claude Code プロセス ＋ デスクトップアプリの Code タブにあるセッション
- * - まだ知らないセッション → 追加（アプリ起動前からあったもの）
- * - 一覧から消えたセッション → 終了扱い（プロセス終了・アーカイブ・削除）
- * - フックより新しい変化 → 考え中 / 入力待ち / 要対応に反映（ツール名などの細かい状態はフックが優先）
- */
-function applySnapshot(list) {
-  const ids = new Set();
-  for (const r of list) {
-    const id = r.session_id;
-    if (!id) continue;
-    ids.add(id);
-    const snap = snapshotStatus(r);
-    let s = sessions.get(id);
-    if (!s) {
-      let status = snap?.status || 'idle';
-      let detail = '';
-      if (status === 'thinking' && r.tool_name) {
-        status = 'tool';
-        detail = [r.tool_name, relPath(r.target, r.cwd)].filter(Boolean).join(' · ');
-      }
-      if (status === 'permission') detail = '確認が必要です';
-      s = {
-        id,
-        cwd: r.cwd || '(不明)',
-        status,
-        detail,
-        prompt: r.prompt || '',
-        updatedAt: snap?.ts || Date.now(),
-        endedAt: 0,
-        permFromSnapshot: status === 'permission',
-      };
-      sessions.set(id, s);
-      dirty = true;
-    } else if (snap) {
-      const prev = s.status;
-      if (snap.status === 'permission') {
-        if (s.status !== 'permission' && snap.ts >= s.updatedAt) {
-          s.status = 'permission';
-          s.detail = s.detail || '確認が必要です';
-          s.permFromSnapshot = true;
-        }
-      } else if (s.status === 'permission' && s.permFromSnapshot) {
-        // 一覧側の「要対応」が解けた
-        s.status = snap.status;
-        s.detail = '';
-        s.permFromSnapshot = false;
-      } else if (snap.ts > s.updatedAt) {
-        // 「要対応」（フック由来）はフックの PostToolUse / Stop などでだけ解除する
-        if (snap.status === 'thinking' && (s.status === 'done' || s.status === 'idle')) s.status = 'thinking';
-        else if ((snap.status === 'done' || snap.status === 'idle') && (s.status === 'thinking' || s.status === 'tool')) {
-          s.status = snap.status;
-          s.detail = '';
-        }
-      }
-      if (snap.ts > s.updatedAt) s.updatedAt = snap.ts;
-      if (s.status !== prev) dirty = true;
-    }
-    const name = r.name || r.title || '';
-    if (s.name !== name) {
-      s.name = name;
-      dirty = true;
-    }
-    if (!s.prompt && r.prompt) s.prompt = r.prompt;
-    s.desktop = !!r.desktop;
-    s.listed = true;
-    if (s.endedAt) {
-      // 一覧に載っている＝まだ存在する（一時的に読めなかった・フックの SessionEnd が先に来たなど）
-      s.endedAt = 0;
-      dirty = true;
-    }
-  }
-  // 一覧に載っていたのに消えたセッションは終了した
-  for (const s of sessions.values()) {
-    if (s.listed && !ids.has(s.id)) {
-      // このあとフックのイベントが届いたら、一覧に載らないセッションとして扱う
-      s.listed = false;
-      if (!s.endedAt) s.endedAt = performance.now();
-      dirty = true;
-    }
-  }
-}
 
 // Swift 側から呼ばれる入口
 window.orbery = {
@@ -577,7 +383,7 @@ const chat = createChat({
   describe: (s) => ({ color: STATUS[s.status].color, label: STATUS[s.status].label, folder: folderTitle(s.cwd) }),
 });
 chat.onChange = () => {
-  dirty = true;
+  state.dirty = true;
 };
 window.orbery.transcript = (payload) => chat.receive(payload);
 
@@ -637,18 +443,11 @@ let lastFrameAt = 0;
 
 /** 状態の整理と一覧の更新（描画とは別に、ウィンドウが隠れていても回す） */
 function updateState(dt) {
-  // 古いセッションの掃除
-  for (const s of sessions.values()) {
-    const stale = !s.listed && (s.status === 'idle' || s.status === 'done') && Date.now() - s.updatedAt > STALE_MS;
-    if (stale && !s.endedAt) {
-      s.endedAt = performance.now();
-      dirty = true;
-    }
-  }
-  if (dirty) {
+  refreshStatuses();
+  if (state.dirty) {
     relayout();
     renderHud();
-    dirty = false;
+    state.dirty = false;
     hudTimer = 0;
   } else if ((hudTimer += dt) > 1) {
     renderHud();
@@ -697,7 +496,7 @@ function animate() {
     if (ended && v.scale < 0.02) {
       disposeSessionView(v);
       sessions.delete(v.id);
-      dirty = true;
+      state.dirty = true;
       continue;
     }
 
