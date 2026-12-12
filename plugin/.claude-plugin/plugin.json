@@ -1,0 +1,5 @@
+{
+  "name": "orbery",
+  "version": "0.1.0",
+  "description": "Claude Code のセッション状態を Orbery（3D 表示アプリ）に渡すフック。アプリが起動していないときは何もしません。"
+}

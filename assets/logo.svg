@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Orbery アプリアイコン（C 案：波紋と光点）。macOS のアイコン枠に合わせて 824px の角丸に収める -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#10276a"/>
+      <stop offset="1" stop-color="#050c24"/>
+    </linearGradient>
+    <radialGradient id="floor" cx="0.5" cy="0.76" r="0.42">
+      <stop offset="0" stop-color="#2f6bff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2f6bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="0.35" stop-color="#8fbaff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#4f8cff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#floor)"/>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#2f6bff" stroke-opacity="0.45" stroke-width="4"/>
+
+  <!-- 120 × 120 の下書きを 824px の枠に拡大 -->
+  <g transform="translate(100 100) scale(6.8667)">
+    <!-- にじみ（同じ線をぼかして下に敷く） -->
+    <g fill="none" stroke="#4f8cff" stroke-linecap="round" filter="url(#glow)" opacity="0.9">
+      <ellipse cx="60" cy="90" rx="30" ry="7.5" stroke-width="2.4"/>
+      <ellipse cx="60" cy="90" rx="16" ry="4" stroke-width="2.6"/>
+      <path d="M60 90 L60 54" stroke-width="2.6"/>
+      <circle cx="60" cy="42" r="12" stroke-width="2.8"/>
+    </g>
+    <circle cx="60" cy="42" r="16" fill="url(#core)"/>
+    <!-- 本線 -->
+    <g fill="none" stroke="#8fbcff" stroke-linecap="round">
+      <ellipse cx="60" cy="90" rx="44" ry="11" stroke-width="1.6" stroke-opacity="0.45"/>
+      <ellipse cx="60" cy="90" rx="30" ry="7.5" stroke-width="1.8" stroke-opacity="0.75"/>
+      <ellipse cx="60" cy="90" rx="16" ry="4" stroke-width="2"/>
+      <path d="M60 90 L60 54" stroke-width="2"/>
+      <circle cx="60" cy="42" r="12" stroke-width="2.2" stroke="#b9d3ff"/>
+    </g>
+    <circle cx="60" cy="42" r="5" fill="#ffffff"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+.DS_Store
+dist/
+web/dist/
+web/node_modules/
+app/.build/
+.claude/settings.local.json

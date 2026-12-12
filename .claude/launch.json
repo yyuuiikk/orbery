@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-demo",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["scripts/serve-web.ts"],
+      "port": 5178
+    }
+  ]
+}

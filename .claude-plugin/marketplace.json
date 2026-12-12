@@ -1,0 +1,12 @@
+{
+  "name": "orbery",
+  "description": "Orbery: Claude Code セッションの状態を 3D で表示するアプリ用のフック",
+  "owner": { "name": "Orbery" },
+  "plugins": [
+    {
+      "name": "orbery",
+      "source": "./plugin",
+      "description": "各セッションのイベントを Orbery アプリに渡すフック（アプリ未起動時は何もしない）"
+    }
+  ]
+}
