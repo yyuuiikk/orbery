@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private let transcript = TranscriptWatcher()
     private let updater = Updater()
     private var transcriptTimer: Timer?
+    /// 表示モードのメニュー項目（ページ側で切り替わったらチェックを合わせる）
+    private var viewModeItems: [String: NSMenuItem] = [:]
+    /// ページの読み込み中に選ばれた表示モード（読み込み後に反映する）
+    private var pendingViewMode: String?
     /// 会話パネルで開いているセッション（メインスレッドで管理）
     private var openId: String?
     /// ファイルの読み取り（会話ログは数十 MB になることがある）はメインスレッドを止めないようにこちらで行う。
@@ -138,6 +142,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let reload = NSMenuItem(title: "再読み込み", action: #selector(reloadPage(_:)), keyEquivalent: "r")
         reload.target = self
         viewMenu.addItem(reload)
+        viewMenu.addItem(.separator())
+        for (mode, title, key) in [("space", "宇宙", "1"), ("piazza", "広場", "2")] {
+            let item = NSMenuItem(title: title, action: #selector(selectViewMode(_:)), keyEquivalent: key)
+            item.target = self
+            item.representedObject = mode
+            viewMenu.addItem(item)
+            viewModeItems[mode] = item
+        }
+        viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "フルスクリーン", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]
         viewItem.submenu = viewMenu
@@ -158,6 +171,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let on = window.level != .floating
         window.level = on ? .floating : .normal
         sender.state = on ? .on : .off
+    }
+
+    @objc private func selectViewMode(_ sender: NSMenuItem) {
+        guard let mode = sender.representedObject as? String else { return }
+        guard pageReady else {
+            pendingViewMode = mode
+            return
+        }
+        applyViewMode(mode)
+    }
+
+    private func applyViewMode(_ mode: String) {
+        webView.evaluateJavaScript("window.orbery && window.orbery.setViewMode('\(mode)')")
     }
 
     @objc private func reloadPage(_ sender: Any?) {
@@ -259,6 +285,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let queued = pending
         pending.removeAll()
         deliver(queued)
+        if let mode = pendingViewMode {
+            pendingViewMode = nil
+            applyViewMode(mode)
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -272,6 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         if body["close"] != nil {
             closeTranscript()
+        }
+        if let mode = body["viewMode"] as? String {
+            for (key, item) in viewModeItems { item.state = key == mode ? .on : .off }
         }
     }
 
