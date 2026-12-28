@@ -7,8 +7,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "dompurify": "^3.5.1",
-    "marked": "^18.4.2",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4",
     "three": "^0.187.0"
   }
 }
